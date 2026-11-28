@@ -1,0 +1,12 @@
+.git
+.gitignore
+data
+*.db
+*.db-shm
+*.db-wal
+boatmon
+boatmon.exe
+.env
+README.md
+docs
+

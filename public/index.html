@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <title>BoatMon · Marine Telemetry &amp; Heartbeat Console</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <img src="favicon.svg" alt="" class="brand-icon">
+        <div>
+          <h1 class="brand-title">
+            BoatMon
+            <span class="version-tag" id="appVersion">v2.0.0</span>
+          </h1>
+          <p class="brand-sub">Marine Telemetry, Anchor Watch &amp; Heartbeat Logger</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span class="stream-pill" id="streamStatus">
+          <span class="pulse-dot"></span>
+          <span id="streamLabel">CONNECTING</span>
+        </span>
+        <button type="button" class="btn btn-primary" id="openSimBtn">⚡ Ping / Simulate</button>
+        <button type="button" class="btn" id="openThresholdsBtn">⚓ Watch &amp; Rules</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Fleet Overview Strip -->
+    <section class="fleet-bar" aria-label="System Summary">
+      <div class="stat-chip">
+        <span class="stat-chip-label">Vessels Online</span>
+        <span class="stat-chip-val" id="statVessels">0 / 0</span>
+      </div>
+      <div class="stat-chip">
+        <span class="stat-chip-label">Active Alerts</span>
+        <span class="stat-chip-val" id="statAlerts">0</span>
+      </div>
+      <div class="stat-chip">
+        <span class="stat-chip-label">Heartbeats Logged</span>
+        <span class="stat-chip-val" id="statHeartbeats">0</span>
+      </div>
+      <div class="stat-chip">
+        <span class="stat-chip-label">Telemetry Frames</span>
+        <span class="stat-chip-val" id="statTelemetry">0</span>
+      </div>
+    </section>
+
+    <!-- Vessel Selector -->
+    <nav class="vessel-tabs" id="vesselTabs" aria-label="Monitored Vessels"></nav>
+
+    <!-- Active Alerts Stack -->
+    <section class="alerts-stack" id="alertsStack" aria-live="polite"></section>
+
+    <!-- Empty Onboarding State -->
+    <section class="empty-card" id="emptyState" hidden>
+      <h2>Waiting for First Vessel Heartbeat</h2>
+      <p>
+        Point your boat's ESP32, Raspberry Pi, router, or 2016 heartbeat script at this server,
+        or seed realistic harbor telemetry right now to explore gauges, charts, and anchor watch.
+      </p>
+      <div class="code-snippet" id="quickstartCurl">curl -fsS "http://localhost:8082/heartbeat?vessel=sv-wanderer&amp;v=12.84&amp;shore=1&amp;temp=21.5"</div>
+      <div style="display:flex;gap:0.6rem;flex-wrap:wrap;justify-content:center;">
+        <button type="button" class="btn btn-primary" id="seedDemoBtn">⚡ Seed 2h Harbor Telemetry</button>
+        <button type="button" class="btn" id="quickPingBtn">Send Single Ping</button>
+      </div>
+    </section>
+
+    <!-- Live Marine Instrument Cards -->
+    <section class="instruments-grid" id="instrumentsGrid" hidden>
+      <!-- 1. Link & Heartbeat -->
+      <article class="card">
+        <div class="card-header">
+          <h2 class="card-title">Heartbeat &amp; Link</h2>
+          <span class="badge nominal" id="vesselBadge">NOMINAL</span>
+        </div>
+        <div class="big-reading">
+          <span class="big-number" id="lastSeenVal">—</span>
+          <span class="big-unit" id="lastSeenUnit">ago</span>
+        </div>
+        <div class="kv-grid">
+          <div class="kv-item">
+            <span class="kv-label">Heartbeats</span>
+            <span class="kv-val" id="hbCountVal">0</span>
+          </div>
+          <div class="kv-item">
+            <span class="kv-label">Watchdog Timeout</span>
+            <span class="kv-val" id="staleLimitVal">60s</span>
+          </div>
+          <div class="kv-item">
+            <span class="kv-label">Last Source</span>
+            <span class="kv-val" id="sourceVal">—</span>
+          </div>
+          <div class="kv-item">
+            <span class="kv-label">Signal / IP</span>
+            <span class="kv-val" id="rssiIpVal">—</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- 2. Electrical Bank -->
+      <article class="card">
+        <div class="card-header">
+          <h2 class="card-title">Electrical &amp; Shore Power</h2>
+          <span class="badge nominal" id="shoreBadge">—</span>
+        </div>
+        <div class="big-reading">
+          <span class="big-number" id="houseBattVal">—</span>
+          <span class="big-unit">VDC House</span>
+        </div>
+        <div class="meter-bar" aria-hidden="true">
+          <div class="meter-fill" id="houseBattBar" style="width:0%"></div>
+        </div>
+        <div class="kv-grid">
+          <div class="kv-item">
+            <span class="kv-label">Starter Bank</span>
+            <span class="kv-val" id="startBattVal">—</span>
+          </div>
+          <div class="kv-item">
+            <span class="kv-label">Net Current</span>
+            <span class="kv-val" id="battCurrentVal">—</span>
+          </div>
+          <div class="kv-item">
+            <span class="kv-label">Warn / Crit Cutoff</span>
+            <span class="kv-val" id="battThresholdsVal">12.1V / 11.7V</span>
+          </div>
+          <div class="kv-item">
+            <span class="kv-label">Fuel / Water</span>
+            <span class="kv-val" id="tanksVal">—</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- 3. Bilge & Hull Safety -->
+      <article class="card">
+        <div class="card-header">
+          <h2 class="card-title">Bilge &amp; High-Water</h2>
+          <span class="badge nominal" id="bilgeBadge">IDLE</span>
+        </div>
+        <div class="big-reading">
+          <span class="big-number" id="bilgeHrVal">0</span>
+          <span class="big-unit">cycles / past hr</span>
+        </div>
+        <div class="meter-bar" aria-hidden="true">
+          <div class="meter-fill" id="bilgeBar" style="width:0%"></div>
+        </div>
+        <div class="kv-grid">
+          <div class="kv-item">
+            <span class="kv-label">High-Water Float</span>
+            <span class="kv-val" id="highWaterVal">DRY</span>
+          </div>
+          <div class="kv-item">
+            <span class="kv-label">Total Cycles</span>
+            <span class="kv-val" id="bilgeTotalVal">0</span>
+          </div>
+          <div class="kv-item">
+            <span class="kv-label">Alarm Threshold</span>
+            <span class="kv-val" id="bilgeLimitVal">6 / hr</span>
+          </div>
+          <div class="kv-item">
+            <span class="kv-label">Pump State</span>
+            <span class="kv-val" id="bilgeStateText">Standby</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- 4. Anchor Watch & GPS -->
+      <article class="card">
+        <div class="card-header">
+          <h2 class="card-title">GPS &amp; Anchor Watch</h2>
+          <span class="badge offline" id="anchorBadge">OFF</span>
+        </div>
+        <div class="anchor-layout">
+          <canvas id="anchorCanvas" width="128" height="128"></canvas>
+          <div class="kv-grid">
+            <div class="kv-item">
+              <span class="kv-label">Swing Distance</span>
+              <span class="kv-val" id="anchorDistVal">—</span>
+            </div>
+            <div class="kv-item">
+              <span class="kv-label">Watch Radius</span>
+              <span class="kv-val" id="anchorRadVal">45m</span>
+            </div>
+            <div class="kv-item">
+              <span class="kv-label">SOG / Heading</span>
+              <span class="kv-val" id="sogHdgVal">—</span>
+            </div>
+            <div class="kv-item">
+              <span class="kv-label">Position</span>
+              <span class="kv-val" id="latLonVal">—</span>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- 5. Environment & Engine -->
+      <article class="card">
+        <div class="card-header">
+          <h2 class="card-title">Cabin, Engine &amp; Weather</h2>
+          <span class="badge nominal" id="envBadge">LIVE</span>
+        </div>
+        <div class="big-reading">
+          <span class="big-number" id="cabinTempVal">—</span>
+          <span class="big-unit">°C Cabin</span>
+        </div>
+        <div class="kv-grid">
+          <div class="kv-item">
+            <span class="kv-label">Engine Room</span>
+            <span class="kv-val" id="engineTempVal">—</span>
+          </div>
+          <div class="kv-item">
+            <span class="kv-label">Sea Water</span>
+            <span class="kv-val" id="waterTempVal">—</span>
+          </div>
+          <div class="kv-item">
+            <span class="kv-label">Barometer / RH</span>
+            <span class="kv-val" id="baroHumVal">—</span>
+          </div>
+          <div class="kv-item">
+            <span class="kv-label">Apparent Wind</span>
+            <span class="kv-val" id="windVal">—</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- 6. Last Vessel Report & Extra Sensors -->
+      <article class="card">
+        <div class="card-header">
+          <h2 class="card-title">Latest Vessel Report</h2>
+          <button type="button" class="btn btn-sm btn-danger" id="deleteVesselBtn" title="Remove vessel and history">Delete</button>
+        </div>
+        <div style="font-size:0.9rem;color:var(--text-primary);line-height:1.45;" id="lastMsgVal">—</div>
+        <div class="kv-grid" id="extraSensorsGrid"></div>
+      </article>
+    </section>
+
+    <!-- Historical Telemetry Chart -->
+    <section class="card" id="chartSection" hidden>
+      <div class="chart-toolbar">
+        <div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap;">
+          <h2 class="card-title">Telemetry Trends</h2>
+          <div class="seg-group" id="metricTabs">
+            <button type="button" class="seg-btn active" data-metric="battery">Battery (V)</button>
+            <button type="button" class="seg-btn" data-metric="temps">Temps (°C)</button>
+            <button type="button" class="seg-btn" data-metric="wind">Wind (kts)</button>
+            <button type="button" class="seg-btn" data-metric="anchor">Anchor (m)</button>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+          <div class="seg-group" id="rangeTabs">
+            <button type="button" class="seg-btn active" data-hours="2">2h</button>
+            <button type="button" class="seg-btn" data-hours="12">12h</button>
+            <button type="button" class="seg-btn" data-hours="24">24h</button>
+            <button type="button" class="seg-btn" data-hours="168">7d</button>
+          </div>
+          <a class="btn btn-sm" id="exportTelemetryBtn" href="api/telemetry/export.csv">CSV</a>
+        </div>
+      </div>
+      <div class="chart-wrap">
+        <canvas id="telemetryChart"></canvas>
+      </div>
+    </section>
+
+    <!-- Ship's Log & Heartbeat Stream -->
+    <section class="card">
+      <div class="card-header">
+        <h2 class="card-title">Ship's Event &amp; Heartbeat Log</h2>
+        <div style="display:flex;gap:0.45rem;flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm" id="openImportModalBtn">Import 2016 Log</button>
+          <a class="btn btn-sm" id="exportLogsBtn" href="api/logs/export.csv">Export CSV</a>
+        </div>
+      </div>
+
+      <div class="log-controls">
+        <input type="search" id="logSearchInput" placeholder="Filter by message or sensor source...">
+        <select id="logLevelSelect" aria-label="Log Level Filter">
+          <option value="all">All Levels</option>
+          <option value="info">Info</option>
+          <option value="warn">Warning</option>
+          <option value="error">Error</option>
+          <option value="critical">Critical</option>
+        </select>
+      </div>
+
+      <form class="log-compose" id="logComposeForm">
+        <select id="composeLevel" aria-label="Entry Level">
+          <option value="info">INFO</option>
+          <option value="warn">WARN</option>
+          <option value="error">ERROR</option>
+        </select>
+        <input type="text" id="composeMessage" placeholder="Append shipboard note or maintenance log entry..." required>
+        <button type="submit" class="btn">Add Note</button>
+      </form>
+
+      <div class="log-list" id="logList" role="log" aria-live="polite"></div>
+    </section>
+  </main>
+
+  <!-- Ping / Simulator Modal -->
+  <div class="modal-backdrop" id="simModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="simModalTitle">
+      <div class="modal-header">
+        <h3 id="simModalTitle">⚡ Test Telemetry &amp; Device Simulator</h3>
+        <button type="button" class="btn btn-sm" data-close="simModal">Close</button>
+      </div>
+      <p style="margin:0;font-size:0.84rem;color:var(--text-secondary);">
+        Trigger realistic vessel scenarios to verify live SSE updates, charts, anchor watch rings, and alert transitions:
+      </p>
+      <div class="sim-grid">
+        <button type="button" class="btn btn-primary" data-sim="cruise_history">Seed 2h Harbor History</button>
+        <button type="button" class="btn" data-sim="nominal">Nominal Float (13.3V)</button>
+        <button type="button" class="btn btn-warn" data-sim="low_battery">Low Battery + Shore Loss</button>
+        <button type="button" class="btn btn-danger" data-sim="bilge_spike">Bilge Spike (7 cycles/hr)</button>
+        <button type="button" class="btn btn-danger" data-sim="anchor_drag">Anchor Drag (82m)</button>
+        <button type="button" class="btn" id="legacyPingTestBtn">2016 Legacy Ping (/heartbeat)</button>
+      </div>
+
+      <hr style="border:none;border-top:1px solid var(--border-subtle);width:100%;">
+      <form id="customTelemetryForm" style="display:flex;flex-direction:column;gap:0.75rem;">
+        <strong style="font-size:0.85rem;">Send Custom Telemetry Frame</strong>
+        <div class="form-grid">
+          <div class="field">
+            <label for="custVesselId">Vessel ID</label>
+            <input type="text" id="custVesselId" value="sv-wanderer" required>
+          </div>
+          <div class="field">
+            <label for="custVesselName">Vessel Name</label>
+            <input type="text" id="custVesselName" value="S/V Wanderer">
+          </div>
+          <div class="field">
+            <label for="custVolts">House Battery (V)</label>
+            <input type="number" step="0.01" id="custVolts" value="12.78">
+          </div>
+          <div class="field">
+            <label for="custTemp">Cabin Temp (°C)</label>
+            <input type="number" step="0.1" id="custTemp" value="21.2">
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary">Transmit Telemetry Frame</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Watchdog & Thresholds Modal -->
+  <div class="modal-backdrop" id="thresholdsModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="thrModalTitle">
+      <div class="modal-header">
+        <h3 id="thrModalTitle">⚓ Watchdog, Alert &amp; Anchor Rules</h3>
+        <button type="button" class="btn btn-sm" data-close="thresholdsModal">Close</button>
+      </div>
+      <form id="thresholdsForm" style="display:flex;flex-direction:column;gap:0.85rem;">
+        <div class="form-grid">
+          <div class="field">
+            <label for="thrStaleSec">Heartbeat Stale Timeout (sec)</label>
+            <input type="number" min="5" id="thrStaleSec" required>
+          </div>
+          <div class="field">
+            <label for="thrBilgeMax">Max Bilge Cycles / Hour</label>
+            <input type="number" min="1" id="thrBilgeMax" required>
+          </div>
+          <div class="field">
+            <label for="thrBattWarn">Battery Warning (V)</label>
+            <input type="number" step="0.05" id="thrBattWarn" required>
+          </div>
+          <div class="field">
+            <label for="thrBattCrit">Battery Critical (V)</label>
+            <input type="number" step="0.05" id="thrBattCrit" required>
+          </div>
+          <div class="field">
+            <label for="thrCabinTemp">Max Cabin Temp (°C)</label>
+            <input type="number" step="0.5" id="thrCabinTemp" required>
+          </div>
+          <div class="field">
+            <label for="thrEngineTemp">Max Engine Temp (°C)</label>
+            <input type="number" step="0.5" id="thrEngineTemp" required>
+          </div>
+        </div>
+
+        <label class="checkbox-row">
+          <input type="checkbox" id="thrShoreLoss">
+          Alert when AC shore power disconnects
+        </label>
+
+        <hr style="border:none;border-top:1px solid var(--border-subtle);width:100%;">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0.5rem;">
+          <label class="checkbox-row">
+            <input type="checkbox" id="thrAnchorEnabled">
+            <strong>Enable GPS Anchor Drag Watch</strong>
+          </label>
+          <button type="button" class="btn btn-sm" id="dropAnchorHereBtn">Drop Anchor at Vessel GPS</button>
+        </div>
+        <div class="form-grid">
+          <div class="field">
+            <label for="thrAnchorLat">Anchor Latitude</label>
+            <input type="number" step="0.000001" id="thrAnchorLat" placeholder="41.488200">
+          </div>
+          <div class="field">
+            <label for="thrAnchorLon">Anchor Longitude</label>
+            <input type="number" step="0.000001" id="thrAnchorLon" placeholder="-71.321500">
+          </div>
+          <div class="field">
+            <label for="thrAnchorRadius">Swing Radius (meters)</label>
+            <input type="number" step="1" min="10" id="thrAnchorRadius" value="45">
+          </div>
+        </div>
+
+        <div style="display:flex;justify-content:flex-end;gap:0.5rem;">
+          <button type="button" class="btn" data-close="thresholdsModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Rules</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Legacy 2016 Logfile Import Modal -->
+  <div class="modal-backdrop" id="importModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="impModalTitle">
+      <div class="modal-header">
+        <h3 id="impModalTitle">Import Legacy 2016 BoatMon Logfile</h3>
+        <button type="button" class="btn btn-sm" data-close="importModal">Close</button>
+      </div>
+      <p style="margin:0;font-size:0.84rem;color:var(--text-secondary);">
+        Paste lines from an original 2016 <code>logfile</code> (e.g. <code>2016/08/23 04:54:23 Tue, 23 Aug 2016 04:54:23 UTC</code>) to import them into SQLite:
+      </p>
+      <textarea id="legacyImportText" rows="7" placeholder="2016/08/23 04:54:23 Tue, 23 Aug 2016 04:54:23 UTC"></textarea>
+      <div style="display:flex;justify-content:flex-end;gap:0.5rem;">
+        <button type="button" class="btn" data-close="importModal">Cancel</button>
+        <button type="button" class="btn btn-primary" id="runLegacyImportBtn">Import Lines</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>

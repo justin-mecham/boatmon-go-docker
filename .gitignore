@@ -1,0 +1,17 @@
+# Binaries & test artifacts
+boatmon
+boatmon.exe
+*.test
+*.out
+coverage.html
+
+# Runtime SQLite & logs
+data/
+*.db
+*.db-shm
+*.db-wal
+logfile
+logfile.txt
+
+# Local env secrets
+.env

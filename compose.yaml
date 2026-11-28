@@ -1,0 +1,30 @@
+services:
+  boatmon:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: boatmon
+    ports:
+      - "${HOST_PORT:-8082}:80"
+    environment:
+      PORT: "80"
+      DATA_DIR: "/app/data"
+      DEFAULT_VESSEL_ID: "${DEFAULT_VESSEL_ID:-sv-default}"
+      DEFAULT_VESSEL_NAME: "${DEFAULT_VESSEL_NAME:-Primary Vessel}"
+      STALE_SECONDS: "${STALE_SECONDS:-60}"
+      RETENTION_DAYS: "${RETENTION_DAYS:-90}"
+      INGEST_TOKEN: "${INGEST_TOKEN:-}"
+      API_TOKEN: "${API_TOKEN:-}"
+      ALERT_WEBHOOK_URL: "${ALERT_WEBHOOK_URL:-}"
+    volumes:
+      - boatmon_data:/app/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:80/healthz >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+volumes:
+  boatmon_data:
